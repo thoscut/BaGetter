@@ -9,31 +9,45 @@ namespace BaGetter.Core;
 
 public static class StreamExtensions
 {
-    // See: https://github.com/dotnet/corefx/blob/master/src/Common/src/CoreLib/System/IO/Stream.cs#L35
-    private const int DefaultCopyBufferSize = 81920;
+    /// <summary>
+    /// The default buffer size used when copying streams. A larger buffer than
+    /// the framework default (80 KB) reduces the number of read/write syscalls
+    /// when buffering very large packages.
+    /// </summary>
+    public const int DefaultCopyBufferSize = 1024 * 1024;
 
     /// <summary>
     /// Copies a stream to a file, and returns that file as a stream. The underlying file will be
     /// deleted when the resulting stream is disposed.
     /// </summary>
     /// <param name="original">The stream to be copied, at its current position.</param>
+    /// <param name="bufferSize">
+    /// The buffer size, in bytes, used while copying. Values less than or equal to zero
+    /// fall back to <see cref="DefaultCopyBufferSize"/>.
+    /// </param>
     /// <param name="cancellationToken"></param>
     /// <returns>The copied stream, with its position reset to the beginning.</returns>
     public static async Task<FileStream> AsTemporaryFileStreamAsync(
         this Stream original,
+        int bufferSize = DefaultCopyBufferSize,
         CancellationToken cancellationToken = default)
     {
+        if (bufferSize <= 0)
+        {
+            bufferSize = DefaultCopyBufferSize;
+        }
+
         var result = new FileStream(
             Path.GetTempFileName(),
             FileMode.Create,
             FileAccess.ReadWrite,
             FileShare.None,
-            DefaultCopyBufferSize,
+            bufferSize,
             FileOptions.DeleteOnClose);
 
         try
         {
-            await original.CopyToAsync(result, DefaultCopyBufferSize, cancellationToken);
+            await original.CopyToAsync(result, bufferSize, cancellationToken);
             result.Position = 0;
         }
         catch (Exception)

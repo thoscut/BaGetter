@@ -11,19 +11,24 @@ namespace BaGetter.Core;
 /// </summary>
 public class FileStorageService : IStorageService
 {
-    // See: https://github.com/dotnet/corefx/blob/master/src/Common/src/CoreLib/System/IO/Stream.cs#L35
-    private const int DefaultCopyBufferSize = 81920;
-
     private readonly string _storePath;
+    private readonly int _copyBufferSize;
 
-    public FileStorageService(IOptionsSnapshot<FileSystemStorageOptions> options)
+    public FileStorageService(
+        IOptionsSnapshot<FileSystemStorageOptions> options,
+        IOptionsSnapshot<StorageOptions> storageOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(storageOptions);
 
         // Resolve relative path components ('.'/'..') and ensure there is a trailing slash.
         _storePath = Path.GetFullPath(options.Value.Path);
         if (!_storePath.EndsWith(Path.DirectorySeparatorChar.ToString()))
             _storePath += Path.DirectorySeparatorChar;
+
+        _copyBufferSize = storageOptions.Value.CopyBufferSize > 0
+            ? storageOptions.Value.CopyBufferSize
+            : StreamExtensions.DefaultCopyBufferSize;
     }
 
     public Task<Stream> GetAsync(string path, CancellationToken cancellationToken = default)
@@ -64,7 +69,7 @@ public class FileStorageService : IStorageService
         try
         {
             using var fileStream = File.Open(path, FileMode.CreateNew);
-            await content.CopyToAsync(fileStream, DefaultCopyBufferSize, cancellationToken);
+            await content.CopyToAsync(fileStream, _copyBufferSize, cancellationToken);
             return StoragePutResult.Success;
         }
         catch (IOException) when (File.Exists(path))

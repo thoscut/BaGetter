@@ -190,6 +190,7 @@ public class FileStorageServiceTests
     {
         protected readonly string _storePath;
         protected readonly Mock<IOptionsSnapshot<FileSystemStorageOptions>> _options;
+        protected readonly Mock<IOptionsSnapshot<StorageOptions>> _storageOptions;
         protected readonly FileStorageService _target;
 
         public FactsBase()
@@ -201,7 +202,13 @@ public class FileStorageServiceTests
                 .Setup(o => o.Value)
                 .Returns(() => new FileSystemStorageOptions { Path = _storePath });
 
-            _target = new FileStorageService(_options.Object);
+            _storageOptions = new Mock<IOptionsSnapshot<StorageOptions>>();
+
+            _storageOptions
+                .Setup(o => o.Value)
+                .Returns(() => new StorageOptions());
+
+            _target = new FileStorageService(_options.Object, _storageOptions.Object);
         }
 
         public void Dispose()

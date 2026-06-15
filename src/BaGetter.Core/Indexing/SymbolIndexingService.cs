@@ -142,7 +142,7 @@ public class SymbolIndexingService : ISymbolIndexingService
         try
         {
             using var rawPdbStream = await symbolPackage.GetStreamAsync(pdbPath, cancellationToken);
-            pdbStream = await rawPdbStream.AsTemporaryFileStreamAsync(cancellationToken);
+            pdbStream = await rawPdbStream.AsTemporaryFileStreamAsync(cancellationToken: cancellationToken);
 
             string signature;
             using (var pdbReaderProvider = MetadataReaderProvider.FromPortablePdbStream(pdbStream, MetadataStreamOptions.LeaveOpen))
