@@ -396,6 +396,34 @@ This can be useful if you are hosting a private feed and need to host large pack
 }
 ```
 
+## Storage copy buffer size
+
+When a package is pushed, BaGetter first buffers the upload to a temporary file and
+then stores it. The buffer size used for these copies can be tuned with the
+`Storage:CopyBufferSize` setting (in bytes). It defaults to `1048576` (1 MiB).
+
+A larger buffer reduces the number of read/write syscalls and can noticeably speed
+up pushing very large packages. Most deployments do not need to change this value.
+
+```json
+{
+    ...
+
+    "Storage": {
+        "Type": "FileSystem",
+        "Path": "/srv/baget/packages",
+        "CopyBufferSize": 1048576
+    },
+
+    ...
+}
+```
+
+When the `FileSystem` storage backend is used and the temporary file and the storage
+path are on the same volume, BaGetter renames the temporary file into place instead of
+copying it, avoiding a second full write entirely. If a rename is not possible (e.g. a
+different volume), it transparently falls back to copying with the configured buffer size.
+
 ## Statistics
 
 On the application's statistics page the currently used services and overall package and version counts are listed.
