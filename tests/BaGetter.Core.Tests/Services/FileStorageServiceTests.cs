@@ -150,6 +150,90 @@ public class FileStorageServiceTests
                     await _target.PutAsync(path, content, "text/plain"));
             }
         }
+
+        [Fact]
+        public async Task MovesFileStreamSourceIntoPlace()
+        {
+            // Arrange
+            var sourcePath = CreateTempFile("Hello world");
+
+            StoragePutResult result;
+            using (var content = OpenMovableFile(sourcePath))
+            {
+                // Act
+                result = await _target.PutAsync("test.txt", content, "text/plain");
+            }
+
+            // Assert
+            var path = Path.Combine(_storePath, "test.txt");
+            Assert.Equal(StoragePutResult.Success, result);
+            Assert.True(File.Exists(path));
+            Assert.Equal("Hello world", await File.ReadAllTextAsync(path));
+
+            // The source file was renamed into place rather than copied.
+            Assert.False(File.Exists(sourcePath));
+        }
+
+        [Fact]
+        public async Task ReturnsAlreadyExistsWhenMovingMatchingContent()
+        {
+            // Arrange
+            var path = Path.Combine(_storePath, "test.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            await File.WriteAllTextAsync(path, "Hello world");
+
+            var sourcePath = CreateTempFile("Hello world");
+
+            StoragePutResult result;
+            using (var content = OpenMovableFile(sourcePath))
+            {
+                // Act
+                result = await _target.PutAsync("test.txt", content, "text/plain");
+            }
+
+            // Assert
+            Assert.Equal(StoragePutResult.AlreadyExists, result);
+            // The destination must be untouched.
+            Assert.Equal("Hello world", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task ReturnsConflictWhenMovingDifferentContent()
+        {
+            // Arrange
+            var path = Path.Combine(_storePath, "test.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            await File.WriteAllTextAsync(path, "Hello world");
+
+            var sourcePath = CreateTempFile("foo bar");
+
+            StoragePutResult result;
+            using (var content = OpenMovableFile(sourcePath))
+            {
+                // Act
+                result = await _target.PutAsync("test.txt", content, "text/plain");
+            }
+
+            // Assert
+            Assert.Equal(StoragePutResult.Conflict, result);
+            // The destination must be untouched.
+            Assert.Equal("Hello world", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task FallsBackToCopyForNonFileStreamSource()
+        {
+            // A non-FileStream source cannot be moved, so it is copied instead.
+            StoragePutResult result;
+            using (var content = StringStream("Hello world"))
+            {
+                result = await _target.PutAsync("test.txt", content, "text/plain");
+            }
+
+            var path = Path.Combine(_storePath, "test.txt");
+            Assert.Equal(StoragePutResult.Success, result);
+            Assert.Equal("Hello world", await File.ReadAllTextAsync(path));
+        }
     }
 
     public class DeleteAsync : FactsBase
@@ -211,6 +295,8 @@ public class FileStorageServiceTests
             _target = new FileStorageService(_options.Object, _storageOptions.Object);
         }
 
+        private readonly List<string> _tempFiles = new();
+
         public void Dispose()
         {
             try
@@ -220,6 +306,17 @@ public class FileStorageServiceTests
             catch (DirectoryNotFoundException)
             {
             }
+
+            foreach (var tempFile in _tempFiles)
+            {
+                try
+                {
+                    File.Delete(tempFile);
+                }
+                catch (IOException)
+                {
+                }
+            }
         }
 
         protected Stream StringStream(string input)
@@ -227,6 +324,28 @@ public class FileStorageServiceTests
             var bytes = Encoding.ASCII.GetBytes(input);
 
             return new MemoryStream(bytes);
+        }
+
+        /// <summary>
+        /// Creates a temporary file (on the same volume as the store path) with the
+        /// given content, so it can act as a movable source for <see cref="FileStorageService.PutAsync"/>.
+        /// </summary>
+        protected string CreateTempFile(string content)
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".tmp");
+            File.WriteAllText(path, content);
+            _tempFiles.Add(path);
+
+            return path;
+        }
+
+        /// <summary>
+        /// Opens a file as a <see cref="FileStream"/> that may be renamed while open
+        /// (using <see cref="FileShare.Delete"/> so the move path is exercised on all platforms).
+        /// </summary>
+        protected static FileStream OpenMovableFile(string path)
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         }
 
         protected async Task<string> ToStringAsync(Stream input)

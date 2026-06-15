@@ -37,11 +37,15 @@ public static class StreamExtensions
             bufferSize = DefaultCopyBufferSize;
         }
 
+        // Allow the file to be shared for reading. When the temporary file is
+        // later renamed into its final storage location (see FileStorageService),
+        // this handle may still be open; FileShare.Read ensures the stored file
+        // can be read by other handles instead of being exclusively locked.
         var result = new FileStream(
             Path.GetTempFileName(),
             FileMode.Create,
             FileAccess.ReadWrite,
-            FileShare.None,
+            FileShare.Read,
             bufferSize,
             FileOptions.DeleteOnClose);
 
