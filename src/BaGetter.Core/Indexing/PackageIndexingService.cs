@@ -66,12 +66,12 @@ public class PackageIndexingService : IPackageIndexingService
             package.Published = _time.UtcNow;
 
             nuspecStream = await packageReader.GetNuspecAsync(cancellationToken);
-            nuspecStream = await nuspecStream.AsTemporaryFileStreamAsync(cancellationToken);
+            nuspecStream = await nuspecStream.AsTemporaryFileStreamAsync(cancellationToken: cancellationToken);
 
             if (package.HasReadme)
             {
                 readmeStream = await packageReader.GetReadmeAsync(cancellationToken);
-                readmeStream = await readmeStream.AsTemporaryFileStreamAsync(cancellationToken);
+                readmeStream = await readmeStream.AsTemporaryFileStreamAsync(cancellationToken: cancellationToken);
             }
             else
             {
@@ -81,7 +81,7 @@ public class PackageIndexingService : IPackageIndexingService
             if (package.HasEmbeddedIcon)
             {
                 iconStream = await packageReader.GetIconAsync(cancellationToken);
-                iconStream = await iconStream.AsTemporaryFileStreamAsync(cancellationToken);
+                iconStream = await iconStream.AsTemporaryFileStreamAsync(cancellationToken: cancellationToken);
             }
             else
             {

@@ -3,6 +3,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using BaGetter.Core;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace BaGetter.Web;
 
@@ -27,8 +29,13 @@ public static class HttpRequestExtensions
             }
 
             // Convert the upload stream into a temporary file stream to
-            // minimize memory usage.
-            return await rawUploadStream?.AsTemporaryFileStreamAsync(cancellationToken);
+            // minimize memory usage. Use the configured copy buffer size so very
+            // large packages can be buffered with fewer syscalls.
+            var bufferSize = request.HttpContext.RequestServices
+                .GetService<IOptionsSnapshot<StorageOptions>>()?.Value.CopyBufferSize
+                ?? StreamExtensions.DefaultCopyBufferSize;
+
+            return await rawUploadStream?.AsTemporaryFileStreamAsync(bufferSize, cancellationToken);
         }
         finally
         {

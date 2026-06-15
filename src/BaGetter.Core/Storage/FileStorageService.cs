@@ -11,19 +11,24 @@ namespace BaGetter.Core;
 /// </summary>
 public class FileStorageService : IStorageService
 {
-    // See: https://github.com/dotnet/corefx/blob/master/src/Common/src/CoreLib/System/IO/Stream.cs#L35
-    private const int DefaultCopyBufferSize = 81920;
-
     private readonly string _storePath;
+    private readonly int _copyBufferSize;
 
-    public FileStorageService(IOptionsSnapshot<FileSystemStorageOptions> options)
+    public FileStorageService(
+        IOptionsSnapshot<FileSystemStorageOptions> options,
+        IOptionsSnapshot<StorageOptions> storageOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(storageOptions);
 
         // Resolve relative path components ('.'/'..') and ensure there is a trailing slash.
         _storePath = Path.GetFullPath(options.Value.Path);
         if (!_storePath.EndsWith(Path.DirectorySeparatorChar.ToString()))
             _storePath += Path.DirectorySeparatorChar;
+
+        _copyBufferSize = storageOptions.Value.CopyBufferSize > 0
+            ? storageOptions.Value.CopyBufferSize
+            : StreamExtensions.DefaultCopyBufferSize;
     }
 
     public Task<Stream> GetAsync(string path, CancellationToken cancellationToken = default)
@@ -61,20 +66,59 @@ public class FileStorageService : IStorageService
         // Ensure that the path exists.
         Directory.CreateDirectory(Path.GetDirectoryName(path));
 
+        // Fast path: when the content is already buffered to a file (e.g. the
+        // upload was streamed to a temporary file), rename it into place instead
+        // of copying every byte a second time. This only works when the source
+        // and destination are on the same volume and the OS allows renaming the
+        // (still open) file; otherwise we transparently fall back to copying.
+        if (content is FileStream sourceFile)
+        {
+            try
+            {
+                // Flush any buffered writes so the renamed file is complete.
+                sourceFile.Flush();
+
+                // File.Move without overwrite throws if the destination already
+                // exists, matching the FileMode.CreateNew semantics below.
+                File.Move(sourceFile.Name, path);
+                return StoragePutResult.Success;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // The destination already exists: report conflict/already-exists
+                // exactly like the copy path does.
+                return CompareWithExisting(content, path);
+            }
+            catch (IOException)
+            {
+                // The rename was not possible (e.g. different volume, or the OS
+                // forbids renaming the open file). Fall back to the copy path.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Same as above: fall back to the copy path.
+            }
+        }
+
         try
         {
             using var fileStream = File.Open(path, FileMode.CreateNew);
-            await content.CopyToAsync(fileStream, DefaultCopyBufferSize, cancellationToken);
+            await content.CopyToAsync(fileStream, _copyBufferSize, cancellationToken);
             return StoragePutResult.Success;
         }
         catch (IOException) when (File.Exists(path))
         {
-            using var targetStream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            content.Position = 0;
-            return content.Matches(targetStream)
-                ? StoragePutResult.AlreadyExists
-                : StoragePutResult.Conflict;
+            return CompareWithExisting(content, path);
         }
+    }
+
+    private static StoragePutResult CompareWithExisting(Stream content, string path)
+    {
+        using var targetStream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        content.Position = 0;
+        return content.Matches(targetStream)
+            ? StoragePutResult.AlreadyExists
+            : StoragePutResult.Conflict;
     }
 
     public Task DeleteAsync(string path, CancellationToken cancellationToken = default)
